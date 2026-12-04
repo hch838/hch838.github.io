@@ -16,6 +16,7 @@
 """
 
 import json
+import re
 import struct
 import sys
 import urllib.request
@@ -37,7 +38,8 @@ class ZipRemoteError(RuntimeError):
 class RemoteZip:
     def __init__(self, url, timeout=120):
         self.timeout = timeout
-        self.url, self.total = self._resolve(url)
+        self.url = self._resolve(url)
+        self.total = self._probe_total()
         self.entries = None
 
     # ---------- 底层 I/O ----------
@@ -46,16 +48,33 @@ class RemoteZip:
         return urllib.request.urlopen(req, timeout=self.timeout)
 
     def _resolve(self, url):
-        """跟随 302 拿到最终直链，并返回文件总长度。不读 body。"""
+        """跟随 302 拿到 zip 最终直链。GET 响应是 chunked，没有 Content-Length，不读 body。"""
         r = self._open(url)
         try:
-            final = r.geturl()
-            clen = r.headers.get("Content-Length")
+            return r.geturl()
         finally:
             r.close()
-        if not clen:
-            raise ZipRemoteError("最终地址没有 Content-Length，可能不是 zip 直链")
-        return final, int(clen)
+
+    def _probe_total(self):
+        """用 1 字节的 Range 请求换回总长度（Content-Range 里带）。"""
+        req = urllib.request.Request(
+            self.url, headers={"User-Agent": UA, "Range": "bytes=0-0"}
+        )
+        r = urllib.request.urlopen(req, timeout=self.timeout)
+        try:
+            status = r.status
+            crange = r.headers.get("Content-Range", "")
+            r.read()
+        finally:
+            r.close()
+        if status != 206:
+            raise ZipRemoteError(
+                "服务端不支持 Range（返回 %s），无法按需取文件" % status
+            )
+        m = re.search(r"/(\d+)\s*$", crange)
+        if not m:
+            raise ZipRemoteError("Content-Range 里没有总长：%r" % crange)
+        return int(m.group(1))
 
     def read_range(self, start, end):
         """闭区间读取。要求服务端支持 Range，否则直接报错，避免误下整个大文件。"""
