@@ -45,6 +45,34 @@ Update page & state  → 改 dl/index.html + 改 Tasker/index.html + 写 state +
 
 任何一步失败都会中断，不会发布指向坏链接的页面。
 
+## 定时触发（Cloudflare Worker）
+
+GitHub 自己的 cron 太不可靠（见「已知问题」），所以定时职责交给 Cloudflare Worker：
+
+```
+Cloudflare Cron（UTC :05 :20 :35 :50）
+   ↓
+Worker  tasker-sync-cron   一行 fetch，带 secret 里的 PAT
+   ↓
+POST /repos/hch838/hch838.github.io/actions/workflows/sync.yml/dispatches
+   ↓
+GitHub Actions 照常干活
+```
+
+| 项 | 值 |
+|---|---|
+| 脚本 | `worker/cron.js`（module worker，`main_module = cron.js`） |
+| 名称 | `tasker-sync-cron` |
+| cron | `5,20,35,50 * * * *`（UTC，每 15 分钟） |
+| 地址 | `https://tasker-sync-cron.hch838.workers.dev` |
+| 手动触发 | `GET /run?k=<RUN_KEY>`，成功返回 `{"ok":true,"status":204}` |
+| Secret | `GH_TOKEN`（GitHub PAT）、`RUN_KEY`（手动触发口令） |
+| 日志 | Dashboard → Workers & Pages → tasker-sync-cron → Logs，已开 observability |
+
+改 cron 用的接口有个坑：**请求体必须是数组** `[{"cron":"..."}]`，用文档里写的 `{"crons":[...]}` 会返回 `10026 Could not parse request body`。
+
+GitHub PAT 直接用现有的 classic token（`repo` 全权），没有另建细粒度 token。若想收窄，可换成只含 `hch838/hch838.github.io` + `Actions: Read and write` 的 fine-grained token，然后更新 secret 即可，代码不用动。
+
 ## 两个页面一起改
 
 | 文件 | 改什么 | 靠什么定位 |
@@ -90,9 +118,7 @@ R2 里始终只有一个对象 `Tasker.latest.apk`，覆盖写，不累积。下
 
 **别开 R2 versioning。** 开了之后每次覆盖都会保留旧对象，存储会像 git 历史一样累积。当前未开启。
 
-**cron 不准时。** GitHub schedule 在整点前后延迟 10–30 分钟常见，偶尔跳过。60 天无 commit 会自动停用，需在 Actions 页面点 Enable。
-
-**GitHub 的 schedule 在本仓库上完全不触发（待观察）。** 2026-11-09 12:04 建好工作流后，`0 * * * *` 连续 3 个整点窗口（13:00 / 14:00 / 15:00）没有任何 `schedule` 事件运行，仓库全部 `schedule` 运行数为 0，而手动 `workflow_dispatch` 每次都能跑通。已排除：文件编码/BOM、YAML 语法、Actions 权限、默认分支、fork/archived 状态、仓库不活跃。已改为非整点 `5,20,35,50 * * * *` 并换路径重新注册（`sync.yml`）再观察。若仍不触发，需改用外部定时器调 dispatch API（Cloudflare Worker Cron → `POST /repos/{owner}/{repo}/actions/workflows/sync.yml/dispatches`）。
+**GitHub 自带的 schedule 不可靠。** 2026-11-09 ~ 12-04 实测：设定 96 次/天，24 天只跑了 74 次，平均 7.9 小时一次，最坏间隔 25.8 小时，丢弃率 96.8%（跑起来的都成功，问题全在“根本没跑”）。已排除文件编码、YAML、Actions 权限、默认分支、fork/archived、仓库不活跃等因素。**现在由 Cloudflare Worker 的 Cron Trigger 承担定时职责**，GitHub 侧的 `schedule` 仍保留，作为几乎不会触发的冗余兜底。
 
 ## 免费额度
 
@@ -104,6 +130,7 @@ R2 每月 10 GB-month 存储、100 万次 Class A、1000 万次 Class B，**出�
 dropbox-to-github/
 ├── .github/workflows/sync.yml
 ├── dl/index.html
+├── worker/cron.js         # Cloudflare Worker 定时闹钟
 ├── scripts/axml.py        # 纯标准库读 APK versionName
 └── README.md
 ```
