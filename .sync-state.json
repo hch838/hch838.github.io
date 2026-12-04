@@ -1,39 +1,46 @@
 {
   "source_url": "https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04",
-  "zip_length": "2384972267",
-  "synced_at": "2026-12-04T10:41:37.411614+08:00",
+  "synced_at": "2026-12-04T11:04:25.414747+08:00",
   "files": {
     "appfactory": {
       "sha256": "e192c1a2074533417c5cb31e6ae75fc031ef4f3053d9dc6f0a1404eb7bd411dd",
       "size": 72462218,
       "version": "6.8.1-beta",
-      "mtime": "2026-12-03 15:28",
+      "mtime": "2026-12-03 23:28",
       "filename": "AppFactory-6.8.1-beta-20261203_1528.apk",
-      "synced_at": "2026-12-04T10:41:37.411614+08:00"
+      "synced_at": "2026-12-04T10:41:37.411614+08:00",
+      "revision_id": "661bc6aa9594100e97e4d",
+      "bytes": 72462218
     },
     "trial": {
       "sha256": "1a1ce5d4ac3447c4f1590440d7ffed4ae6a504c3e1eb69a374af2126b6b09c6a",
       "size": 50237764,
       "version": "6.8.1-beta",
-      "mtime": "2026-12-03 15:30",
+      "mtime": "2026-12-03 23:28",
       "filename": "Tasker-6.8.1-beta-20261203_1530.apk",
-      "synced_at": "2026-12-04T10:41:37.411614+08:00"
+      "synced_at": "2026-12-04T10:41:37.411614+08:00",
+      "revision_id": "661bc708b080700e97e4d",
+      "bytes": 50237764
     },
     "store": {
       "sha256": "049e913196939a2ca7317cfd17971f3c6a447118c23b6bf1f0d8a83268a8fccf",
       "size": 50237723,
       "version": "6.8.1-beta",
-      "mtime": "2026-12-03 15:30",
+      "mtime": "2026-12-03 23:26",
       "filename": "Tasker-6.8.1-beta-20261203_1530.apk",
-      "synced_at": "2026-12-04T10:41:37.411614+08:00"
+      "synced_at": "2026-12-04T10:41:37.411614+08:00",
+      "revision_id": "661bc7054da2400e97e4d",
+      "bytes": 50237723
     },
     "direct": {
       "sha256": "9bcfb6424129fdcd3e842b3e53b489f813725551087d601412f6da4be979cf63",
       "size": 50227527,
       "version": "6.8.1-beta",
-      "mtime": "2026-12-03 15:30",
+      "mtime": "2026-12-03 23:25",
       "filename": "Tasker-6.8.1-beta-20261203_1530.apk",
-      "synced_at": "2026-12-04T10:41:37.411614+08:00"
+      "synced_at": "2026-12-04T10:41:37.411614+08:00",
+      "revision_id": "661bc706be73500e97e4d",
+      "bytes": 50227527
     }
   }
 }
