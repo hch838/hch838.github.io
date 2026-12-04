@@ -2,9 +2,9 @@ name: Tasker APK Sync
 
 on:
   schedule:
-    # 每 15 分钟探测一次，刻意避开整点：GitHub 的 cron 在 :00 最拥堵，实测会被整段丢掉。
+    # 每 2 小时探测一次（UTC 偶数小时的 :17，刻意避开整点：GitHub 的 cron 在 :00 最拥堵）。
     # 真正的主力是 Cloudflare Worker 的 cron（worker/cron.js），这里只是兜底。
-    - cron: "5,20,35,50 * * * *"
+    - cron: "17 */2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -224,8 +224,13 @@ jobs:
                             lambda mm: mm.group(1) + url, html)
 
               if nav is not None:
-                  label = ("%s_%s_%s（%s更新）" % (t["prefix"], ver, t["role"], stamp)
-                           if ver else "%s_%s（%s更新）" % (t["prefix"], t["role"], stamp))
+                  # 导航页文字：<前缀>_<版本> [ _<角色> ] [ （<日期>更新） ]
+                  # 哪些带角色/日期由 targets.json 的 nav_role / nav_date 控制
+                  label = "%s_%s" % (t["prefix"], ver) if ver else t["prefix"]
+                  if t.get("nav_role") and t.get("role"):
+                      label += "_" + t["role"]
+                  if t.get("nav_date") and stamp:
+                      label += "（%s更新）" % stamp
                   nav = re.sub(r'(id="latest-%s"[^>]*href=")[^"]*' % slug,
                                lambda mm: mm.group(1) + url, nav)
                   nav = re.sub(r'(id="latest-%s"[^>]*>)[^<]*' % slug,

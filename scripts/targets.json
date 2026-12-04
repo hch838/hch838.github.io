@@ -6,6 +6,8 @@
     "prefix": "AppFactory",
     "label": "AppFactory",
     "role": "应用工厂",
+    "nav_role": false,
+    "nav_date": false,
     "desc": "Tasker 官方的插件与配置工厂"
   },
   {
@@ -15,6 +17,8 @@
     "prefix": "Tasker",
     "label": "Tasker 试用版",
     "role": "试用版",
+    "nav_role": true,
+    "nav_date": false,
     "desc": "可免费试用，到期后需购买激活码"
   },
   {
@@ -24,6 +28,8 @@
     "prefix": "Tasker",
     "label": "Tasker 商店版",
     "role": "商店版",
+    "nav_role": true,
+    "nav_date": false,
     "desc": "Google Play 版本，需已购买才能激活"
   },
   {
@@ -33,6 +39,8 @@
     "prefix": "Tasker",
     "label": "Tasker 直购版",
     "role": "直购版",
+    "nav_role": true,
+    "nav_date": true,
     "desc": "官网直接购买，不依赖 Google Play"
   }
 ]

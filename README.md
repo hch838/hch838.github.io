@@ -1,6 +1,6 @@
 # Tasker 全家桶自动同步
 
-每 15 分钟探测开发者的发布目录，发现变化就把需要的 4 个 APK 取出来传到 Cloudflare R2，并更新两个页面。
+每 2 小时探测开发者的发布目录（UTC 偶数小时 :17），发现变化就把需要的 4 个 APK 取出来传到 Cloudflare R2，并更新两个页面。
 
 - 下载页：`https://273150.xyz/dl/`
 - 仓库：`hch838/hch838.github.io`（**master** 分支，不是 main）
@@ -111,7 +111,7 @@ GitHub Actions 照常干活
 |---|---|
 | 脚本 | `worker/cron.js`（module worker，`main_module = cron.js`） |
 | 名称 | `tasker-sync-cron` |
-| cron | `5,20,35,50 * * * *`（UTC，每 15 分钟） |
+| cron | `17 */2 * * *`（UTC，每 2 小时，:17 触发） |
 | 地址 | `https://tasker-sync-cron.hch838.workers.dev` |
 | 手动触发 | `GET /run?k=<RUN_KEY>`，成功返回 `{"ok":true,"status":204}` |
 | Secret | `GH_TOKEN`（GitHub PAT）、`RUN_KEY`（手动触发口令） |
@@ -131,7 +131,9 @@ GitHub PAT 直接用现有的 classic token（`repo` 全权）。若想收窄，
 | 文件 | 改什么 | 定位方式 |
 |---|---|---|
 | `dl/index.html` | 版本、大小、更新时间、文件名、下载链接 | `id="ver-<slug>"` / `id="size-<slug>"` / `id="time-<slug>"` / `id="name-<slug>"` / `id="dl-<slug>"` |
-| `Tasker/index.html` | 导航列表里对应条目的 href 与文字 | `id="latest-<slug>"` |
+| `Tasker/index.html` | 导航列表里对应条目的 href 与文字 | `id="latest-<slug>"`（文字格式见下） |
+
+导航页文字按 `targets.json` 的 `nav_role` / `nav_date` 拼：`<前缀>_<版本>` + 可选 `_<角色>` + 可选 `（<日期>更新）`。当前只有直购版带日期，AppFactory 不带角色。
 
 链接统一带 `?v=<sha256 前 8 位>`，每次内容变化都是新 URL，绕开任何一层缓存。
 
@@ -174,7 +176,7 @@ token 名 `github-actions`，权限 Object Read & Write，限定桶 `dl273150`�
 
 **别开 R2 versioning。** 开了之后每次覆盖都保留旧对象，存储会像 git 历史一样累积。当前未开启。
 
-**GitHub 自带的 schedule 不可靠。** 2026-11-09 ~ 12-04 实测：设定 96 次/天，24 天只跑了 74 次，平均 7.9 小时一次，最坏间隔 25.8 小时，丢弃率 96.8%。现在由 Cloudflare Worker 承担定时职责，GitHub 侧 `schedule` 保留作兜底。
+**GitHub 自带的 schedule 不可靠。** 2026-11-09 ~ 12-04 实测：（当时设定 96 次/天）24 天只跑了 74 次，平均 7.9 小时一次，最坏间隔 25.8 小时，丢弃率 96.8%。现在频率已降到 2 小时一次，定时职责由 Cloudflare Worker 承担，GitHub 侧 `schedule` 只作兜底。
 
 ## 免费额度
 
@@ -186,6 +188,7 @@ R2 每月 10 GB-month 存储、100 万次 Class A、1000 万次 Class B，**出�
 dropbox-to-github/
 ├── .github/workflows/sync.yml
 ├── dl/index.html              # 下载页模板（4 个条目）
+├── Tasker/index.html          # 导航页（4 个 latest-<slug> 条目）
 ├── worker/cron.js             # Cloudflare Worker 定时闹钟
 ├── scripts/
 │   ├── targets.json           # 同步哪些文件（正则），加条目改这里
