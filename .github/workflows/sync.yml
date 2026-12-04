@@ -1,9 +1,9 @@
-name: Tasker Direct APK Sync
+name: Tasker APK Sync
 
 on:
   schedule:
     # 每 15 分钟探测一次，刻意避开整点：GitHub 的 cron 在 :00 最拥堵，实测会被整段丢掉。
-    # 无变化时整轮运行约 20 秒，只有 ETag/大小变了才下载和提交。
+    # 真正的主力是 Cloudflare Worker 的 cron（worker/cron.js），这里只是兜底。
     - cron: "5,20,35,50 * * * *"
   workflow_dispatch:
 
@@ -15,173 +15,101 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # 开发者下载入口页，链接写在其 HTML 的 JS 里
-  SOURCE_PAGE: "https://tasker.joaoapps.com/direct_purchase_download"
+  # 开发者发布目录（Dropbox 共享文件夹）。加 dl=1 得到整个目录的 zip，约 2.38 GB。
+  SOURCE_ZIP: "https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04?rlkey=7invuj96u4ccbldu10z6jgier&e=1&dl=1"
   R2_BUCKET: "dl273150"
   R2_HOST: "9c41c820ae166ca1726efc6ffeb42da5.r2.cloudflarestorage.com"
-  # R2 里固定用这个名字，覆盖写，永不累积
-  R2_KEY: "Tasker.latest.apk"
   PUBLIC_BASE: "https://dl.273150.xyz"
   HTML_FILE: "dl/index.html"
-  # 导航页里那条“直购版”链接，跟着同步一起改
-  HTML2_FILE: "Tasker/index.html"
+  NAV_FILE: "Tasker/index.html"
   STATE_FILE: ".sync-state.json"
+  TARGETS_FILE: "scripts/targets.json"
   TZ: "Asia/Shanghai"
 
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Resolve source URL
-        id: src
-        run: |
-          set -euo pipefail
-          curl -sfS -A "Mozilla/5.0" --max-time 40 "$SOURCE_PAGE" -o /tmp/page.html || {
-            echo "::error::无法访问入口页 $SOURCE_PAGE"
-            exit 1
-          }
-
-          URL=$(python3 - <<'PY'
-          import re
-          html = open('/tmp/page.html', encoding='utf-8', errors='ignore').read()
-          found = None
-          for line in html.splitlines():
-              s = line.strip()
-              if s.startswith('//'):
-                  continue
-              m = re.search(r'window\.location\.href\s*=\s*"([^"]+)"', line)
-              if m:
-                  found = m.group(1)
-          print(found or '')
-          PY
-          )
-
-          if [ -z "$URL" ]; then
-            echo "::error::入口页里没有找到跳转链接，页面结构可能变了"
-            cat /tmp/page.html
-            exit 1
-          fi
-          echo "当前真实链接: $URL"
-          echo "url=$URL" >> "$GITHUB_OUTPUT"
-
-      - name: Probe remote headers
+      # zip 直链不支持 Range，也没有 ETag，能用的廉价信号只有 Content-Length。
+      # 目录里任何一个文件变动都会改变 zip 总长度，所以拿它当变更判据，
+      # 命中时才去下那 2.38 GB。
+      - name: Probe zip size
         id: probe
         run: |
           set -euo pipefail
-          URL="${{ steps.src.outputs.url }}"
+          curl -sIL -A "Mozilla/5.0" --max-time 120 "$SOURCE_ZIP" -o /tmp/headers.txt || true
+          CLEN=$(grep -i '^content-length:' /tmp/headers.txt | tail -1 | sed 's/.*:[[:space:]]*//' | tr -d '\r ')
+          echo "zip 总长度: ${CLEN:-（拿不到）}"
+          if [ -z "$CLEN" ]; then
+            echo "::warning::没有拿到 Content-Length，本轮放弃以免误下全量"
+            echo "clen=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "clen=$CLEN" >> "$GITHUB_OUTPUT"
 
-          curl -sIL -A "Mozilla/5.0" --max-time 90 "$URL" -o /tmp/headers.txt || true
-
-          ETAG=$(grep -i '^etag:' /tmp/headers.txt | tail -1 | sed 's/^[Ee][Tt]ag:[[:space:]]*//' | tr -d '\r"' || true)
-          CLEN=$(grep -i '^content-length:' /tmp/headers.txt | tail -1 | sed 's/^[Cc]ontent-[Ll]ength:[[:space:]]*//' | tr -d '\r' || true)
-          LASTMOD=$(grep -i '^last-modified:' /tmp/headers.txt | tail -1 | sed 's/^[Ll]ast-[Mm]odified:[[:space:]]*//' | tr -d '\r' || true)
-
-          echo "ETag         : ${ETAG:-（无）}"
-          echo "Content-Length: ${CLEN:-（无）}"
-          echo "Last-Modified : ${LASTMOD:-（无）}"
-
-          echo "etag=$ETAG"   >> "$GITHUB_OUTPUT"
-          echo "clen=$CLEN"   >> "$GITHUB_OUTPUT"
-          echo "lastmod=$LASTMOD" >> "$GITHUB_OUTPUT"
-
-      - name: Decide whether to sync
+      - name: Decide whether to download
         id: decide
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import json, os, pathlib
 
-          url   = os.environ.get("NEW_URL", "")
-          etag  = os.environ.get("NEW_ETAG", "")
-          clen  = os.environ.get("NEW_CLEN", "")
-          state_path = pathlib.Path(os.environ["STATE_FILE"])
-
+          clen = os.environ.get("NEW_CLEN", "").strip()
+          sp = pathlib.Path(os.environ["STATE_FILE"])
           old = {}
-          if state_path.exists():
+          if sp.exists():
               try:
-                  old = json.loads(state_path.read_text(encoding="utf-8"))
+                  old = json.loads(sp.read_text(encoding="utf-8"))
               except Exception:
                   old = {}
 
           reasons = []
-          if url and url != old.get("source_url"):
-              reasons.append("链接变化")
-          if etag and etag != old.get("etag"):
-              reasons.append("ETag 变化")
-          if clen and clen != old.get("content_length"):
-              reasons.append("文件大小变化")
-          # 一个信号都拿不到时，保守地每次都同步
-          if not etag and not clen and not url:
-              reasons.append("无可比对信号")
+          if not clen:
+              pass
+          elif str(old.get("zip_length", "")) != clen:
+              reasons.append("zip 总长度变化")
+          # 老格式的 state 没有 files 字段，说明还没按多文件同步过
+          if not old.get("files"):
+              reasons.append("缺少多文件记录")
 
           changed = bool(reasons)
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-              f.write(f"changed={'true' if changed else 'false'}\n")
-              f.write(f"reasons={'; '.join(reasons)}\n")
-
-          print("判定:", "需要同步" if changed else "无变化")
+          print("判定:", "需要下载" if changed else "跳过（无变化）")
           if reasons:
               print("依据:", "; ".join(reasons))
-          print("旧记录:", json.dumps({k: old.get(k) for k in ("source_url", "etag", "content_length")}, ensure_ascii=False))
+          print("旧长度:", old.get("zip_length"), "-> 新长度:", clen)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write("changed=%s\n" % ("true" if changed else "false"))
           PY
         env:
-          NEW_URL: ${{ steps.src.outputs.url }}
-          NEW_ETAG: ${{ steps.probe.outputs.etag }}
           NEW_CLEN: ${{ steps.probe.outputs.clen }}
-          STATE_FILE: ${{ env.STATE_FILE }}
 
-      - name: Download package
+      - name: Download folder zip
         if: steps.decide.outputs.changed == 'true'
         run: |
           set -euo pipefail
-          URL="${{ steps.src.outputs.url }}"
-          curl -sfSL -A "Mozilla/5.0" --max-time 600 "$URL" -o /tmp/payload.apk || {
-            echo "::error::下载失败"
-            exit 1
-          }
+          time curl -fSL -A "Mozilla/5.0" --max-time 1800 --retry 2 --retry-delay 5 \
+            "$SOURCE_ZIP" -o /tmp/folder.zip
+          ls -l /tmp/folder.zip
+          python3 -c "
+          import zipfile
+          z = zipfile.ZipFile('/tmp/folder.zip')
+          print('zip 条目数:', len(z.namelist()))
+          bad = z.testzip()
+          print('完整性检查:', 'OK' if bad is None else ('损坏 ' + bad))
+          "
 
-          SIZE=$(stat -c%s /tmp/payload.apk)
-          echo "已下载 $(numfmt --to=iec $SIZE)"
-
-          MAGIC=$(head -c 2 /tmp/payload.apk)
-          if [ "$MAGIC" != "PK" ]; then
-            echo "::error::下载内容不是 APK（zip）格式，前两字节为 $MAGIC，可能被拦截或返回了错误页"
-            head -c 300 /tmp/payload.apk
-            exit 1
-          fi
-          echo "格式校验通过（PK 头）"
-
-          if [ "$SIZE" -lt 1048576 ]; then
-            echo "::error::文件过小（$SIZE 字节），疑似异常"
-            exit 1
-          fi
-
-      - name: Read APK version
-        id: apkinfo
+      - name: Extract target APKs
         if: steps.decide.outputs.changed == 'true'
         run: |
           set -euo pipefail
-          VERSION=$(python3 scripts/axml.py /tmp/payload.apk 2>/dev/null || true)
-          TS=$(date '+%Y%m%d_%H%M')
-          if [ -n "$VERSION" ]; then
-            NAME="Tasker-${VERSION}-${TS}.apk"
-            echo "解析到版本号: $VERSION"
-          else
-            NAME="Tasker-${TS}.apk"
-            echo "未能解析版本号，文件名只带时间"
-          fi
-          echo "最终下载名: $NAME"
-          {
-            echo "version=$VERSION"
-            echo "filename=$NAME"
-          } >> "$GITHUB_OUTPUT"
+          python3 scripts/extract.py /tmp/folder.zip /tmp/out "$TARGETS_FILE"
 
-      - name: Upload to R2
+      - name: Upload changed packages to R2
         id: upload
         if: steps.decide.outputs.changed == 'true'
         env:
@@ -190,105 +118,182 @@ jobs:
           AWS_DEFAULT_REGION: auto
         run: |
           set -euo pipefail
-          FILENAME="${{ steps.apkinfo.outputs.filename }}"
-          echo "下载时文件名: $FILENAME"
+          python3 - > /tmp/upload.tsv <<'PY'
+          import datetime, json, os, pathlib
 
-          aws s3 cp /tmp/payload.apk "s3://$R2_BUCKET/$R2_KEY" \
-            --endpoint-url "https://$R2_HOST" \
-            --content-type "application/vnd.android.package-archive" \
-            --content-disposition "attachment; filename=\"$FILENAME\"" \
-            --cache-control "public, max-age=600" \
-            --no-progress
+          manifest = json.load(open("/tmp/out/manifest.json", encoding="utf-8"))
+          targets = json.load(open(os.environ["TARGETS_FILE"], encoding="utf-8"))
+          sp = pathlib.Path(os.environ["STATE_FILE"])
+          state = {}
+          if sp.exists():
+              try:
+                  state = json.loads(sp.read_text(encoding="utf-8"))
+              except Exception:
+                  state = {}
+          prev = state.get("files") or {}
+          now = datetime.datetime.now().strftime("%Y%m%d_%H%M")
 
-          echo "已上传 s3://$R2_BUCKET/$R2_KEY"
-          echo "filename=$FILENAME" >> "$GITHUB_OUTPUT"
-          echo "sha256=$(sha256sum /tmp/payload.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          for t in targets:
+              slug = t["slug"]
+              m = manifest.get(slug) or {}
+              if m.get("error") or not m.get("path"):
+                  continue
+              old = prev.get(slug) or {}
+              if old.get("sha256") == m["sha256"] and old.get("filename"):
+                  continue          # 内容没变，不重复上传，也保留原来的下载文件名
+              ver = (m.get("version") or "").strip()
+              stamp = (m.get("mtime") or "").replace("-", "").replace(":", "").replace(" ", "_") or now
+              name = "%s-%s-%s.apk" % (t["prefix"], ver, stamp) if ver else "%s-%s.apk" % (t["prefix"], stamp)
+              print("\t".join([slug, m["path"], t["key"], name]))
+          PY
 
-      - name: Verify public URL
+          if [ ! -s /tmp/upload.tsv ]; then
+            echo "4 个文件内容都没变，无需上传"
+            exit 0
+          fi
+
+          while IFS=$'\t' read -r SLUG SRC KEY NAME; do
+            [ -z "${SLUG:-}" ] && continue
+            echo "→ $SLUG  s3://$R2_BUCKET/$KEY  （下载名 $NAME）"
+            aws s3 cp "$SRC" "s3://$R2_BUCKET/$KEY" \
+              --endpoint-url "https://$R2_HOST" \
+              --content-type "application/vnd.android.package-archive" \
+              --content-disposition "attachment; filename=\"$NAME\"" \
+              --cache-control "public, max-age=600" \
+              --no-progress
+          done < /tmp/upload.tsv
+
+      - name: Verify public URLs
         if: steps.decide.outputs.changed == 'true'
         run: |
           set -euo pipefail
-          CODE=$(curl -s -o /dev/null -w "%{http_code}" -A "Mozilla/5.0" \
-            --max-time 90 "$PUBLIC_BASE/$R2_KEY")
-          echo "公开地址 HTTP $CODE"
-          if [ "$CODE" != "200" ]; then
-            echo "::error::上传后公开地址不可访问，中断发布以免页面指向坏链接"
+          FAIL=0
+          for KEY in $(python3 -c "
+          import json,os
+          for t in json.load(open(os.environ['TARGETS_FILE'],encoding='utf-8')): print(t['key'])
+          "); do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" -A "Mozilla/5.0" --max-time 90 "$PUBLIC_BASE/$KEY")
+            echo "  $KEY -> HTTP $CODE"
+            [ "$CODE" = "200" ] || FAIL=1
+          done
+          if [ "$FAIL" != "0" ]; then
+            echo "::error::有公开地址不可访问，中断发布以免页面指向坏链接"
             exit 1
           fi
 
-      - name: Update page and state
+      - name: Update pages and state
         if: steps.decide.outputs.changed == 'true'
         env:
-          NEW_URL: ${{ steps.src.outputs.url }}
-          NEW_ETAG: ${{ steps.probe.outputs.etag }}
           NEW_CLEN: ${{ steps.probe.outputs.clen }}
-          NEW_LASTMOD: ${{ steps.probe.outputs.lastmod }}
-          NEW_SHA: ${{ steps.upload.outputs.sha256 }}
-          NEW_FILENAME: ${{ steps.apkinfo.outputs.filename }}
-          NEW_VERSION: ${{ steps.apkinfo.outputs.version }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, os, re, datetime, pathlib
+          import datetime, json, os, pathlib, re
 
-          size = int(os.environ["NEW_CLEN"]) if os.environ.get("NEW_CLEN") else 0
-          shown = 0; human = "未知"
-          if size:
-              shown = size
+          targets = json.load(open(os.environ["TARGETS_FILE"], encoding="utf-8"))
+          manifest = json.load(open("/tmp/out/manifest.json", encoding="utf-8"))
+          sp = pathlib.Path(os.environ["STATE_FILE"])
+          state = {}
+          if sp.exists():
+              try:
+                  state = json.loads(sp.read_text(encoding="utf-8"))
+              except Exception:
+                  state = {}
+          prev = state.get("files") or {}
+
+          uploaded = {}
+          up = pathlib.Path("/tmp/upload.tsv")
+          if up.exists():
+              for line in up.read_text(encoding="utf-8").splitlines():
+                  parts = line.split("\t")
+                  if len(parts) == 4:
+                      uploaded[parts[0]] = parts[3]
+
+          now = datetime.datetime.now()
+          now_iso = now.astimezone().isoformat()
+          base = os.environ["PUBLIC_BASE"]
+          html_p = pathlib.Path(os.environ["HTML_FILE"])
+          nav_p = pathlib.Path(os.environ["NAV_FILE"])
+          html = html_p.read_text(encoding="utf-8")
+          nav = nav_p.read_text(encoding="utf-8") if nav_p.exists() else None
+
+          def human(n):
+              try:
+                  n = float(n)
+              except Exception:
+                  return "—"
               for unit in ("B", "KB", "MB", "GB"):
-                  if shown < 1024 or unit == "GB":
-                      human = f"{shown:.1f} {unit}" if unit != "B" else f"{shown} B"
-                      break
-                  shown /= 1024
+                  if n < 1024 or unit == "GB":
+                      return ("%d B" % n) if unit == "B" else ("%.1f %s" % (n, unit))
+                  n /= 1024
+              return "—"
 
-          ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M") + " (北京时间)"
-          fname = os.environ.get("NEW_FILENAME") or "Tasker.Direct.apk"
-          sha = (os.environ.get("NEW_SHA") or "")[:12] or "—"
-          ver_tag = (os.environ.get("NEW_SHA") or "")[:8] or str(int(datetime.datetime.now().timestamp()))
+          files = {}
+          for t in targets:
+              slug = t["slug"]
+              m = manifest.get(slug) or {}
+              old = prev.get(slug) or {}
 
-          p = pathlib.Path(os.environ["HTML_FILE"])
-          html = p.read_text(encoding="utf-8")
+              if m.get("error"):
+                  if old:
+                      files[slug] = old
+                  print("!! %s 抽取失败：%s（保留旧记录）" % (slug, m["error"]))
+                  continue
 
-          html = re.sub(r'(id="file-name"[^>]*>)[^<]*', lambda m: m.group(1) + fname, html)
-          html = re.sub(r'(id="file-size"[^>]*>)[^<]*', lambda m: m.group(1) + human, html)
-          html = re.sub(r'(id="sync-time"[^>]*>)[^<]*', lambda m: m.group(1) + ts, html)
-          html = re.sub(r'(id="file-hash"[^>]*>)[^<]*', lambda m: m.group(1) + sha, html)
-          html = re.sub(r'(id="dlink"[^>]*href=")[^"]*',
-                        lambda m: m.group(1) + os.environ["PUBLIC_BASE"] + "/" + os.environ["R2_KEY"]
-                        + "?v=" + ver_tag, html)
-          html = re.sub(r'(id="dtext"[^>]*>)[^<]*', lambda m: m.group(1) + "下载 " + fname, html)
+              if old.get("sha256") == m["sha256"] and old.get("filename"):
+                  rec = dict(old)
+                  rec["size"] = m.get("size", old.get("size"))
+                  rec["version"] = m.get("version") or old.get("version", "")
+                  rec["mtime"] = m.get("mtime") or old.get("mtime", "")
+              else:
+                  rec = {
+                      "sha256": m["sha256"],
+                      "size": m.get("size"),
+                      "version": m.get("version", ""),
+                      "mtime": m.get("mtime", ""),
+                      "filename": uploaded.get(slug) or old.get("filename", ""),
+                      "synced_at": now_iso,
+                  }
+              files[slug] = rec
 
-          p.write_text(html, encoding="utf-8")
+              ver = (rec.get("version") or "").strip()
+              fname = rec.get("filename") or ""
+              stamp = (rec.get("mtime") or "")[:10] or now.strftime("%Y-%m-%d")
+              tag = (rec.get("sha256") or now.strftime("%s"))[:8]
+              url = "%s/%s?v=%s" % (base, t["key"], tag)
 
-          # 导航页里那条“直购版”也指向同一个 CDN 地址，改成最新版本
-          p2 = pathlib.Path(os.environ.get("HTML2_FILE", "Tasker/index.html"))
-          if p2.exists():
-              ver = (os.environ.get("NEW_VERSION") or "").strip()
-              day = datetime.datetime.now().strftime("%Y-%m-%d")
-              url2 = os.environ["PUBLIC_BASE"] + "/" + os.environ["R2_KEY"] + "?v=" + ver_tag
-              label = (f"Tasker_{ver}_直购版（{day}更新）" if ver
-                       else f"Tasker_直购版（{day}更新）")
-              nav = p2.read_text(encoding="utf-8")
-              nav = re.sub(r'(id="latest-direct"[^>]*href=")[^"]*',
-                           lambda m: m.group(1) + url2, nav)
-              nav = re.sub(r'(id="latest-direct"[^>]*>)[^<]*',
-                           lambda m: m.group(1) + label, nav)
-              p2.write_text(nav, encoding="utf-8")
-              print(f"导航页已更新：{label} -> {url2}")
-          else:
-              print(f"未找到 {p2}，跳过导航页更新")
+              html = re.sub(r'(id="ver-%s"[^>]*>)[^<]*' % slug,
+                            lambda mm: mm.group(1) + ("v" + ver if ver else "—"), html)
+              html = re.sub(r'(id="size-%s"[^>]*>)[^<]*' % slug,
+                            lambda mm: mm.group(1) + human(rec.get("size")), html)
+              html = re.sub(r'(id="time-%s"[^>]*>)[^<]*' % slug,
+                            lambda mm: mm.group(1) + (stamp + " 更新" if rec.get("mtime") else "—"), html)
+              html = re.sub(r'(id="name-%s"[^>]*>)[^<]*' % slug,
+                            lambda mm: mm.group(1) + (fname or "—"), html)
+              html = re.sub(r'(id="dl-%s"[^>]*href=")[^"]*' % slug,
+                            lambda mm: mm.group(1) + url, html)
 
-          pathlib.Path(os.environ["STATE_FILE"]).write_text(json.dumps({
-              "source_url": os.environ.get("NEW_URL", ""),
-              "etag": os.environ.get("NEW_ETAG", ""),
-              "content_length": os.environ.get("NEW_CLEN", ""),
-              "last_modified": os.environ.get("NEW_LASTMOD", ""),
-              "filename": fname,
-              "sha256": os.environ.get("NEW_SHA", ""),
-              "synced_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              if nav is not None:
+                  label = ("%s_%s_%s（%s更新）" % (t["prefix"], ver, t["role"], stamp)
+                           if ver else "%s_%s（%s更新）" % (t["prefix"], t["role"], stamp))
+                  nav = re.sub(r'(id="latest-%s"[^>]*href=")[^"]*' % slug,
+                               lambda mm: mm.group(1) + url, nav)
+                  nav = re.sub(r'(id="latest-%s"[^>]*>)[^<]*' % slug,
+                               lambda mm: mm.group(1) + label, nav)
+                  print("导航页 %s -> %s" % (label, url))
+
+              print("页面 %-10s v%-8s %-10s %s" % (slug, ver or "-", human(rec.get("size")), fname))
+
+          html_p.write_text(html, encoding="utf-8")
+          if nav is not None:
+              nav_p.write_text(nav, encoding="utf-8")
+
+          sp.write_text(json.dumps({
+              "source_url": os.environ["SOURCE_ZIP"].split("?")[0],
+              "zip_length": os.environ.get("NEW_CLEN", ""),
+              "synced_at": now_iso,
+              "files": files,
           }, ensure_ascii=False, indent=2), encoding="utf-8")
-
-          print(f"页面已更新：{fname} / {human} / {ts}")
           PY
 
           git config user.name  "github-actions[bot]"
@@ -297,6 +302,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "无文件变化，跳过提交。"
           else
-            git commit -m "sync: update Tasker download"
+            git commit -m "sync: update Tasker packages"
             git push
           fi

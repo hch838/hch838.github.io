@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tasker 直装包下载</title>
+<title>Tasker 全家桶下载</title>
 <style>
   :root {
     --bg: #ffffff;
@@ -26,15 +26,15 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
                  "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     padding: 24px;
-    line-height: 1.6;
+    line-height: 1.55;
   }
   .card {
     width: 100%;
-    max-width: 520px;
+    max-width: 660px;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 14px;
-    padding: 32px;
+    padding: 30px 32px;
   }
   h1 {
     margin: 0 0 4px;
@@ -43,75 +43,131 @@
     letter-spacing: -0.01em;
   }
   .sub {
-    margin: 0 0 24px;
+    margin: 0 0 22px;
     font-size: 13px;
     color: var(--muted);
   }
-  .meta {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 10px 20px;
-    font-size: 13px;
-    margin-bottom: 28px;
-    padding-bottom: 24px;
-    border-bottom: 1px solid var(--border);
-  }
-  .meta dt { color: var(--muted); }
-  .meta dd { margin: 0; font-variant-numeric: tabular-nums; word-break: break-all; }
-  .meta code {
-    font-family: ui-monospace, "SF Mono", Consolas, monospace;
-    font-size: 12px;
-    background: var(--accent-soft);
-    color: var(--accent);
-    padding: 1px 6px;
-    border-radius: 4px;
-  }
-  a.dl {
+  .row {
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 0;
+    border-top: 1px solid var(--border);
+  }
+  .row:last-of-type { border-bottom: 1px solid var(--border); }
+  .info { min-width: 0; }
+  .title {
+    font-size: 15px;
+    font-weight: 600;
+    display: flex;
+    align-items: baseline;
     gap: 8px;
-    width: 100%;
-    padding: 13px 20px;
+    flex-wrap: wrap;
+  }
+  .tag {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-radius: 4px;
+    padding: 1px 6px;
+  }
+  .meta {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    word-break: break-all;
+  }
+  .meta .sep { opacity: .45; margin: 0 6px; }
+  .file {
+    display: block;
+    font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  a.dl {
+    flex: none;
+    padding: 9px 18px;
     background: var(--accent);
     color: #fff;
-    font-size: 15px;
+    font-size: 13px;
     font-weight: 500;
     text-decoration: none;
-    border-radius: 8px;
+    border-radius: 7px;
     transition: opacity .15s ease;
+    white-space: nowrap;
   }
   a.dl:hover { opacity: .88; }
   a.dl:active { opacity: .75; }
   .note {
-    margin: 16px 0 0;
+    margin: 18px 0 0;
     font-size: 12px;
     color: var(--muted);
     text-align: center;
+  }
+  .note code {
+    font-family: ui-monospace, "SF Mono", Consolas, monospace;
+    font-size: 11px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    padding: 1px 5px;
+    border-radius: 4px;
   }
 </style>
 </head>
 <body>
   <main class="card">
-    <h1>Tasker 直装包</h1>
-    <p class="sub">自动同步自开发者下载页，无需手动更新。</p>
+    <h1>Tasker 全家桶</h1>
+    <p class="sub">自动同步自开发者发布目录，地址固定，始终指向当前最新版。</p>
 
-    <dl class="meta">
-      <dt>文件名</dt>
-      <dd><span id="file-name">Tasker-6.8.1-beta-20261204_0231.apk</span></dd>
-      <dt>文件大小</dt>
-      <dd><span id="file-size">47.9 MB</span></dd>
-      <dt>同步时间</dt>
-      <dd><span id="sync-time">2026-12-04 02:31 (北京时间)</span></dd>
-      <dt>校验标识</dt>
-      <dd><code id="file-hash">9bcfb6424129</code></dd>
-    </dl>
+    <section class="row" id="row-appfactory">
+      <div class="info">
+        <div class="title">AppFactory <span class="tag">应用工厂</span></div>
+        <p class="meta">
+          <span id="ver-appfactory">—</span><span class="sep">·</span><span id="size-appfactory">—</span><span class="sep">·</span><span id="time-appfactory">—</span>
+        </p>
+        <span class="file" id="name-appfactory">待首次同步</span>
+      </div>
+      <a class="dl" id="dl-appfactory" href="https://dl.273150.xyz/AppFactory.latest.apk">下载</a>
+    </section>
 
-    <a class="dl" id="dlink" href="https://dl.273150.xyz/Tasker.latest.apk?v=9bcfb642">
-      <span id="dtext">下载 Tasker-6.8.1-beta-20261204_0231.apk</span>
-    </a>
+    <section class="row" id="row-trial">
+      <div class="info">
+        <div class="title">Tasker 试用版 <span class="tag">可试用</span></div>
+        <p class="meta">
+          <span id="ver-trial">—</span><span class="sep">·</span><span id="size-trial">—</span><span class="sep">·</span><span id="time-trial">—</span>
+        </p>
+        <span class="file" id="name-trial">待首次同步</span>
+      </div>
+      <a class="dl" id="dl-trial" href="https://dl.273150.xyz/Tasker.Trial.latest.apk">下载</a>
+    </section>
 
-    <p class="note">地址固定，始终指向开发者当前提供的最新版本。</p>
+    <section class="row" id="row-store">
+      <div class="info">
+        <div class="title">Tasker 商店版 <span class="tag">Play 版</span></div>
+        <p class="meta">
+          <span id="ver-store">—</span><span class="sep">·</span><span id="size-store">—</span><span class="sep">·</span><span id="time-store">—</span>
+        </p>
+        <span class="file" id="name-store">待首次同步</span>
+      </div>
+      <a class="dl" id="dl-store" href="https://dl.273150.xyz/Tasker.Store.latest.apk">下载</a>
+    </section>
+
+    <section class="row" id="row-direct">
+      <div class="info">
+        <div class="title">Tasker 直购版 <span class="tag">官网直购</span></div>
+        <p class="meta">
+          <span id="ver-direct">—</span><span class="sep">·</span><span id="size-direct">—</span><span class="sep">·</span><span id="time-direct">—</span>
+        </p>
+        <span class="file" id="name-direct">待首次同步</span>
+      </div>
+      <a class="dl" id="dl-direct" href="https://dl.273150.xyz/Tasker.latest.apk">下载</a>
+    </section>
+
+    <p class="note">直购版旧地址 <code>Tasker.latest.apk</code> 保持不变，收藏的链接继续可用。</p>
   </main>
 </body>
 </html>

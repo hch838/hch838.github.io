@@ -1,0 +1,38 @@
+[
+  {
+    "slug": "appfactory",
+    "zip_name": "AppFactory.apk",
+    "key": "AppFactory.latest.apk",
+    "prefix": "AppFactory",
+    "label": "AppFactory",
+    "role": "应用工厂",
+    "desc": "Tasker 官方的插件与配置工厂"
+  },
+  {
+    "slug": "trial",
+    "zip_name": "Tasker.35.Trial.apk",
+    "key": "Tasker.Trial.latest.apk",
+    "prefix": "Tasker",
+    "label": "Tasker 试用版",
+    "role": "试用版",
+    "desc": "可免费试用，到期后需购买激活码"
+  },
+  {
+    "slug": "store",
+    "zip_name": "Tasker.35.apk",
+    "key": "Tasker.Store.latest.apk",
+    "prefix": "Tasker",
+    "label": "Tasker 商店版",
+    "role": "商店版",
+    "desc": "Google Play 版本，需已购买才能激活"
+  },
+  {
+    "slug": "direct",
+    "zip_name": "Tasker.28.Direct.apk",
+    "key": "Tasker.latest.apk",
+    "prefix": "Tasker",
+    "label": "Tasker 直购版",
+    "role": "直购版",
+    "desc": "官网直接购买，不依赖 Google Play"
+  }
+]
