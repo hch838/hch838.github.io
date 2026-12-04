@@ -1,38 +1,29 @@
 name: Probe Dropbox Folder
 
-# 临时探针：确认共享文件夹链接能否以 zip 形式直接下载、内容清单是什么
+# 临时探针：验证「只读中央目录 + 按区间取单个成员」是否可行
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  SRC: "https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04?rlkey=7invuj96u4ccbldu10z6jgier&e=1&dl=1"
+
 jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: HEAD + GET folder link
-        run: |
-          URL='https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04?rlkey=7invuj96u4ccbldu10z6jgier&e=1&dl=1'
-          echo "===== HEAD ====="
-          curl -sIL -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' --max-time 90 "$URL" \
-            | grep -iE '^HTTP/|^etag:|^content-length:|^content-type:|^location:|^content-disposition:' || true
-          echo "===== GET ====="
-          curl -sL -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' --max-time 420 "$URL" -o /tmp/f.bin \
-            -w 'http=%{http_code} size=%{size_download} type=%{content_type} redirects=%{num_redirects} time=%{time_total}\n' || true
-          ls -l /tmp/f.bin || true
-          echo "===== 文件类型 ====="
-          file /tmp/f.bin || true
-          head -c 120 /tmp/f.bin | od -An -c | head -4
-          echo "===== ZIP 清单 ====="
-          unzip -l /tmp/f.bin 2>/dev/null | head -40 || echo "不是 zip"
+      - uses: actions/checkout@v4
 
-      - name: 顺便 HEAD 单个文件作为对照
+      - name: 读中央目录，列出 4 个目标
         run: |
-          for u in \
-            'https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04/Tasker.35.apk?rlkey=7invuj96u4ccbldu10z6jgier&dl=1' \
-            'https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04?rlkey=7invuj96u4ccbldu10z6jgier&dl=0' ; do
-            echo "---- $u"
-            curl -sIL -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' --max-time 60 "$u" \
-              | grep -iE '^HTTP/|^content-length:|^content-type:|^location:' | head -8 || true
-          done
+          python3 scripts/dropboxzip.py probe "$SRC" \
+            AppFactory.apk Tasker.35.apk Tasker.35.Trial.apk Tasker.28.Direct.apk
+
+      - name: 按区间取 1 个成员验证
+        run: |
+          time python3 scripts/dropboxzip.py extract "$SRC" Tasker.28.Direct.apk /tmp/one.apk
+          ls -l /tmp/one.apk
+          head -c 4 /tmp/one.apk | od -An -c
+          sha256sum /tmp/one.apk
