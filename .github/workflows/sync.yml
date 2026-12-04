@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # 开发者发布目录（Dropbox 共享文件夹）。加 dl=1 得到整个目录的 zip，约 2.38 GB。
-  SOURCE_ZIP: "https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04?rlkey=7invuj96u4ccbldu10z6jgier&e=1&dl=1"
+  # 开发者发布目录（Dropbox 共享文件夹，注意 dl=0：我们要的是网页/接口，不是整个目录的 zip）
+  SOURCE_URL: "https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04?rlkey=7invuj96u4ccbldu10z6jgier&e=1&dl=0"
   R2_BUCKET: "dl273150"
   R2_HOST: "9c41c820ae166ca1726efc6ffeb42da5.r2.cloudflarestorage.com"
   PUBLIC_BASE: "https://dl.273150.xyz"
@@ -35,83 +35,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # zip 直链不支持 Range，也没有 ETag，能用的廉价信号只有 Content-Length。
-      # 目录里任何一个文件变动都会改变 zip 总长度，所以拿它当变更判据，
-      # 命中时才去下那 2.38 GB。
-      - name: Probe zip size
-        id: probe
-        run: |
-          set -euo pipefail
-          curl -sIL -A "Mozilla/5.0" --max-time 120 "$SOURCE_ZIP" -o /tmp/headers.txt || true
-          CLEN=$(grep -i '^content-length:' /tmp/headers.txt | tail -1 | sed 's/.*:[[:space:]]*//' | tr -d '\r ')
-          echo "zip 总长度: ${CLEN:-（拿不到）}"
-          if [ -z "$CLEN" ]; then
-            echo "::warning::没有拿到 Content-Length，本轮放弃以免误下全量"
-            echo "clen=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "clen=$CLEN" >> "$GITHUB_OUTPUT"
-
-      - name: Decide whether to download
-        id: decide
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json, os, pathlib
-
-          clen = os.environ.get("NEW_CLEN", "").strip()
-          sp = pathlib.Path(os.environ["STATE_FILE"])
-          old = {}
-          if sp.exists():
-              try:
-                  old = json.loads(sp.read_text(encoding="utf-8"))
-              except Exception:
-                  old = {}
-
-          reasons = []
-          if not clen:
-              pass
-          elif str(old.get("zip_length", "")) != clen:
-              reasons.append("zip 总长度变化")
-          # 老格式的 state 没有 files 字段，说明还没按多文件同步过
-          if not old.get("files"):
-              reasons.append("缺少多文件记录")
-
-          changed = bool(reasons)
-          print("判定:", "需要下载" if changed else "跳过（无变化）")
-          if reasons:
-              print("依据:", "; ".join(reasons))
-          print("旧长度:", old.get("zip_length"), "-> 新长度:", clen)
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-              f.write("changed=%s\n" % ("true" if changed else "false"))
-          PY
+      # 一次 POST（+ 翻页）拿到整个目录的清单：filename / bytes / revision_id / ts / href。
+      # 总共几十 KB，不再去碰那个 2.38 GB 的目录 zip。
+      - name: List folder entries
         env:
-          NEW_CLEN: ${{ steps.probe.outputs.clen }}
+          DBX_FOLDER_URL: ${{ env.SOURCE_URL }}
+        run: python3 scripts/dbx.py list /tmp/entries.json
 
-      - name: Download folder zip
-        if: steps.decide.outputs.changed == 'true'
+      # 按 targets.json 里的正则挑出 4 个目标，比对 revision_id + bytes 判断谁变了。
+      - name: Check targets
+        id: plan
         run: |
           set -euo pipefail
-          time curl -fSL -A "Mozilla/5.0" --max-time 1800 --retry 2 --retry-delay 5 \
-            "$SOURCE_ZIP" -o /tmp/folder.zip
-          ls -l /tmp/folder.zip
-          python3 -c "
-          import zipfile
-          z = zipfile.ZipFile('/tmp/folder.zip')
-          print('zip 条目数:', len(z.namelist()))
-          bad = z.testzip()
-          print('完整性检查:', 'OK' if bad is None else ('损坏 ' + bad))
-          "
+          python3 scripts/dbx.py check /tmp/entries.json "$TARGETS_FILE" "$STATE_FILE" /tmp/plan.json \
+            | tee /tmp/plan.log
 
-      - name: Extract target APKs
-        if: steps.decide.outputs.changed == 'true'
+      - name: Fetch changed APKs
+        if: steps.plan.outputs.changed == 'true'
         run: |
           set -euo pipefail
-          python3 scripts/extract.py /tmp/folder.zip /tmp/out "$TARGETS_FILE"
+          time python3 scripts/dbx.py fetch /tmp/plan.json /tmp/out
+          ls -lh /tmp/out
 
       - name: Upload changed packages to R2
         id: upload
-        if: steps.decide.outputs.changed == 'true'
+        if: steps.plan.outputs.changed == 'true'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -136,11 +84,11 @@ jobs:
           for t in targets:
               slug = t["slug"]
               m = manifest.get(slug) or {}
-              if m.get("error") or not m.get("path"):
-                  continue
+              if not m.get("path"):
+                  continue                      # 本轮没下载（无变化），自然也不用上传
               old = prev.get(slug) or {}
               if old.get("sha256") == m["sha256"] and old.get("filename"):
-                  continue          # 内容没变，不重复上传，也保留原来的下载文件名
+                  continue                      # 内容没变，不重复上传，也保留原来的下载文件名
               ver = (m.get("version") or "").strip()
               stamp = (m.get("mtime") or "").replace("-", "").replace(":", "").replace(" ", "_") or now
               name = "%s-%s-%s.apk" % (t["prefix"], ver, stamp) if ver else "%s-%s.apk" % (t["prefix"], stamp)
@@ -148,7 +96,7 @@ jobs:
           PY
 
           if [ ! -s /tmp/upload.tsv ]; then
-            echo "4 个文件内容都没变，无需上传"
+            echo "下载到的文件内容与已发布的一致，无需上传"
             exit 0
           fi
 
@@ -164,7 +112,7 @@ jobs:
           done < /tmp/upload.tsv
 
       - name: Verify public URLs
-        if: steps.decide.outputs.changed == 'true'
+        if: steps.plan.outputs.changed == 'true'
         run: |
           set -euo pipefail
           FAIL=0
@@ -182,9 +130,7 @@ jobs:
           fi
 
       - name: Update pages and state
-        if: steps.decide.outputs.changed == 'true'
-        env:
-          NEW_CLEN: ${{ steps.probe.outputs.clen }}
+        if: steps.plan.outputs.changed == 'true'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -234,20 +180,24 @@ jobs:
               m = manifest.get(slug) or {}
               old = prev.get(slug) or {}
 
-              if m.get("error"):
+              if not m:
                   if old:
                       files[slug] = old
-                  print("!! %s 抽取失败：%s（保留旧记录）" % (slug, m["error"]))
+                      print("!! %s 本轮没有可用记录（保留旧记录）" % slug)
                   continue
 
-              if old.get("sha256") == m["sha256"] and old.get("filename"):
+              if old.get("sha256") == m.get("sha256") and old.get("filename"):
                   rec = dict(old)
-                  rec["size"] = m.get("size", old.get("size"))
+                  rec["revision_id"] = m.get("revision_id") or old.get("revision_id")
+                  rec["bytes"] = m.get("bytes") or old.get("bytes")
+                  rec["size"] = m.get("size") or old.get("size")
                   rec["version"] = m.get("version") or old.get("version", "")
                   rec["mtime"] = m.get("mtime") or old.get("mtime", "")
               else:
                   rec = {
-                      "sha256": m["sha256"],
+                      "revision_id": m.get("revision_id"),
+                      "bytes": m.get("bytes"),
+                      "sha256": m.get("sha256"),
                       "size": m.get("size"),
                       "version": m.get("version", ""),
                       "mtime": m.get("mtime", ""),
@@ -282,15 +232,14 @@ jobs:
                                lambda mm: mm.group(1) + label, nav)
                   print("导航页 %s -> %s" % (label, url))
 
-              print("页面 %-10s v%-8s %-10s %s" % (slug, ver or "-", human(rec.get("size")), fname))
+              print("页面 %-10s v%-10s %-10s %s" % (slug, ver or "-", human(rec.get("size")), fname))
 
           html_p.write_text(html, encoding="utf-8")
           if nav is not None:
               nav_p.write_text(nav, encoding="utf-8")
 
           sp.write_text(json.dumps({
-              "source_url": os.environ["SOURCE_ZIP"].split("?")[0],
-              "zip_length": os.environ.get("NEW_CLEN", ""),
+              "source_url": os.environ["SOURCE_URL"].split("?")[0],
               "synced_at": now_iso,
               "files": files,
           }, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -305,3 +254,14 @@ jobs:
             git commit -m "sync: update Tasker packages"
             git push
           fi
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### 同步结果"
+            echo ""
+            echo '```'
+            cat /tmp/plan.log 2>/dev/null || echo "清单获取失败，见上方日志"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

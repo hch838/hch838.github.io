@@ -10,63 +10,74 @@
 
 配置在 `scripts/targets.json`，改这个文件就能增删条目，代码不用动。
 
-| slug | 目录里的文件名 | R2 对象名 | 说明 |
-|---|---|---|---|
-| `appfactory` | `AppFactory.apk` | `AppFactory.latest.apk` | 应用工厂 |
-| `trial` | `Tasker.35.Trial.apk` | `Tasker.Trial.latest.apk` | 试用版 |
-| `store` | `Tasker.35.apk` | `Tasker.Store.latest.apk` | 商店版（Play） |
-| `direct` | `Tasker.28.Direct.apk` | `Tasker.latest.apk` | 直购版 |
+| slug | 匹配规则（正则） | 当前命中 | R2 对象名 | 说明 |
+|---|---|---|---|---|
+| `appfactory` | `^AppFactory.*\.apk$` | `AppFactory.apk` | `AppFactory.latest.apk` | 应用工厂 |
+| `trial` | `^Tasker\..*\.Trial\.apk$` | `Tasker.35.Trial.apk` | `Tasker.Trial.latest.apk` | 试用版 |
+| `store` | `^Tasker\.(?!.*\.(Trial\|Direct)\.apk$).*\.apk$` | `Tasker.35.apk` | `Tasker.Store.latest.apk` | 商店版（Play） |
+| `direct` | `^Tasker\..*\.Direct\.apk$` | `Tasker.28.Direct.apk` | `Tasker.latest.apk` | 直购版 |
+
+文件名里的版本号会随发布变化（`Tasker.35` → `Tasker.36`），所以不用固定文件名，而是用正则匹配；目录里同名历史版本会同时存在（`Tasker.34` 和 `Tasker.35` 并存），命中多个时取**版本号最高**的那个。
 
 直购版**沿用了老的对象名 `Tasker.latest.apk`**，所以以前收藏的链接不用改。
 
 ## 数据来源
 
-开发者的发布目录是一个 Dropbox 共享文件夹：
+开发者的发布目录是一个 Dropbox 共享文件夹（37 个文件，共约 489 MB，含 AutoApps 全套插件和 `Tasker.4.9u5`/`5.1`/`34` 等历史版本）：
 
 ```
-https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04?rlkey=...&dl=1
+https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04?rlkey=...&dl=0
 ```
 
-加 `dl=1` 会得到整个目录的 zip，**约 2.38 GB、83 个条目**（含 AutoApps 全套插件和 `Archive/` 历史版本）。里面确实有我们要的 4 个文件，代价是必须整包处理，见「变更检测」。
+**不再下整个目录的 zip。** 现在借网页版自己用的接口，一次 POST 就能拿到完整清单：
 
-**不需要 Dropbox API 和任何 Dropbox 凭证。**
+```
+GET  文件夹页 → cookie 里的 t 就是 CSRF token（值同 __Host-js_csrf）
+POST https://www.dropbox.com/list_shared_link_folder_entries
+     is_xhr=true&t=<t>&link_key=<link_key>&link_type=c
+     &secure_hash=<secure_hash>&sub_path=&rlkey=<rlkey>
+  →  entries[{filename, bytes, revision_id, ts, href, file_id}]
+      has_more_entries / next_request_voucher（后端页大小固定 30，按 voucher 翻页）
+```
+
+拿到 `href` 把 `dl=0` 换成 `dl=1` 就是单文件直链，所以**只下真正需要的那几个文件**。清单请求本身只有几十 KB，两页就完事。
+
+**仍然不需要 Dropbox API、app key 或任何 Dropbox 凭证。**
 
 ## 变更检测
 
-能用的信号只有 zip 的 `Content-Length`：
+清单里每个文件都带 `revision_id` 和 `bytes`：
 
-- zip 直链**没有 ETag / Last-Modified**（是动态打包出来的）
-- zip 直链**不支持 Range**：带 `Range` 头请求会直接返回一张 283 KB 的 HTML 页面，不给 zip
-- 文件夹页面是 React 空壳，HTML 里没有任何文件清单，抓不到 `content_hash`
-
-好在目录里任何一个文件变动都会改变 zip 总长度。所以每轮只发一个 HEAD（几 KB），长度没变就结束；变了才去下那 2.38 GB，再从里面抽 4 个目标文件。
+- `revision_id` 是 Dropbox 的文件修订号，内容一变就变（覆盖上传同内容也会变）
+- 两者都没变 → 这一轮什么都不下，整个动作只有一次页面 GET + 两次 POST，约 8 秒
+- 有一个变了 → 只下这一个文件（40~70 MB），不是整个目录
 
 比对记录存在 `.sync-state.json`：
 
 ```json
 {
-  "zip_length": "2384972267",
+  "source_url": "https://www.dropbox.com/scl/fo/...",
   "synced_at": "...",
   "files": {
-    "direct": { "sha256": "...", "size": 50227527, "version": "6.8.1-beta",
-                "mtime": "2026-12-03 15:30", "filename": "Tasker-6.8.1-beta-20261203_1530.apk",
+    "direct": { "revision_id": "661bc6aa9594100e97e4d", "bytes": 50227527,
+                "sha256": "...", "size": 50227527, "version": "6.8.1-beta",
+                "mtime": "2026-12-03 23:26", "filename": "Tasker-6.8.1-beta-20261203_2326.apk",
                 "synced_at": "..." }
   }
 }
 ```
 
-拿到 zip 后逐个比 `sha256`，**只上传内容真正变了的对象**；没变的保留原来的下载文件名，不重新上传。
+下载后再算 `sha256`，**只上传内容真正变了的对象**；内容没变（只是重新上传了一遍）就保留原来的下载文件名，不重新传 R2。
 
 ## 执行流程
 
 ```
-Probe zip size              → HEAD 拿 Content-Length
-Decide whether to download  → 与 state 比对；无变化直接结束（约 15 秒）
-Download folder zip         → 下载 2.38 GB，用 zipfile 校验完整性
-Extract target APKs         → 按 targets.json 抽 4 个，算 sha256 / versionName / 原始 mtime
-Upload changed to R2        → 只传 sha256 变化的，写 Content-Disposition
-Verify public URLs          → 4 个公开地址有一个不是 200 就中断
-Update pages & state        → 改 dl/index.html + Tasker/index.html + 写 state + 一次 commit
+List folder entries  → 一次 POST（+翻页）拿清单，约 8 秒
+Check targets        → 按 targets.json 正则挑 4 个，比 revision_id/bytes，全没变就结束
+Fetch changed APKs   → 只下变了的那几个（单文件直链），算 sha256 / versionName
+Upload changed to R2 → 只传 sha256 变化的，写 Content-Disposition
+Verify public URLs   → 4 个公开地址有一个不是 200 就中断
+Update pages & state → 改 dl/index.html + Tasker/index.html + 写 state + 一次 commit
 ```
 
 任何一步失败都会中断，不会发布指向坏链接的页面。
@@ -80,7 +91,7 @@ Tasker-6.8.1-beta-20261203_1530.apk
 AppFactory-6.8.1-beta-20261203_1528.apk
 ```
 
-版本号取自 APK 内 `AndroidManifest.xml` 的 `versionName`（`scripts/axml.py`，纯标准库解析二进制 AXML）；时间取 zip 条目里该文件自己的修改时间，不是同步时间。取不到版本号时退化为 `<前缀>-<时间>.apk`。
+版本号取自 APK 内 `AndroidManifest.xml` 的 `versionName`（`scripts/axml.py`，纯标准库解析二进制 AXML）；时间取 Dropbox 清单里该文件的 `ts`（服务器端修改时间，转 Asia/Shanghai），不是同步时间。取不到版本号时退化为 `<前缀>-<时间>.apk`。
 
 ## 定时触发（Cloudflare Worker）
 
@@ -149,9 +160,11 @@ token 名 `github-actions`，权限 Object Read & Write，限定桶 `dl273150`�
 
 ## 已知问题
 
-**每次真更新都要下 2.38 GB。** 目录是整个 AutoApps 发行目录，没法只要其中几个文件。实测下载约 24 秒（runner 带宽好），但流量跑得多。若开发者更新频繁，可以考虑改用 Dropbox API（需要建 app + refresh token），那样能按文件读 `content_hash`，只下变化的文件。
+**用的是 Dropbox 网页版的内部接口，不是公开 API。** `list_shared_link_folder_entries` 没有文档、随时可能改字段或加校验。真挂了会在 `List folder entries` / `Check targets` 步骤里直接报错（拿不到 token、返回非 JSON、`error` 字段），不会静默错发。备选方案是建 Dropbox app 拿 refresh token 走官方 API。
 
-**zip 总长度不变就查不出变化。** 理论上同尺寸重建会漏掉，实际极罕见（版本号/签名变化几乎必然改大小）。需要时可以手动 `workflow_dispatch` 强制跑，或改 `Decide` 步骤让它定期强刷。
+**首次同步（或 state 丢失）会把 4 个文件全部重下一遍**，约 213 MB；之后只有内容变化才下，通常一轮只下 1 个。
+
+**`Tasker.35` 与 `Tasker.35.Trial.apk` 只差 41 字节。** 两个包内容不同（`sha256` 不同），大小接近是正常的，不是拿错文件。
 
 **4 个包的 `versionName` 目前都是 `6.8.1-beta`**，包括 AppFactory（包名 `net.dinglisch.android.appfactory`）。这是开发者同一批构建统一打版本的结果，不是解析错。
 
@@ -175,8 +188,8 @@ dropbox-to-github/
 ├── dl/index.html              # 下载页模板（4 个条目）
 ├── worker/cron.js             # Cloudflare Worker 定时闹钟
 ├── scripts/
-│   ├── targets.json           # 同步哪些文件，加条目改这里
-│   ├── extract.py             # 从 zip 抽 4 个包，算 sha256 / 版本 / 时间
+│   ├── targets.json           # 同步哪些文件（正则），加条目改这里
+│   ├── dbx.py                 # 列清单 / 挑目标 / 只下变化的文件
 │   └── axml.py                # 纯标准库读 APK versionName
 └── README.md
 ```

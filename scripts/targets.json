@@ -1,7 +1,7 @@
 [
   {
     "slug": "appfactory",
-    "zip_name": "AppFactory.apk",
+    "match": "^AppFactory.*\\.apk$",
     "key": "AppFactory.latest.apk",
     "prefix": "AppFactory",
     "label": "AppFactory",
@@ -10,7 +10,7 @@
   },
   {
     "slug": "trial",
-    "zip_name": "Tasker.35.Trial.apk",
+    "match": "^Tasker\\..*\\.Trial\\.apk$",
     "key": "Tasker.Trial.latest.apk",
     "prefix": "Tasker",
     "label": "Tasker 试用版",
@@ -19,7 +19,7 @@
   },
   {
     "slug": "store",
-    "zip_name": "Tasker.35.apk",
+    "match": "^Tasker\\.(?!.*\\.(Trial|Direct)\\.apk$).*\\.apk$",
     "key": "Tasker.Store.latest.apk",
     "prefix": "Tasker",
     "label": "Tasker 商店版",
@@ -28,7 +28,7 @@
   },
   {
     "slug": "direct",
-    "zip_name": "Tasker.28.Direct.apk",
+    "match": "^Tasker\\..*\\.Direct\\.apk$",
     "key": "Tasker.latest.apk",
     "prefix": "Tasker",
     "label": "Tasker 直购版",
