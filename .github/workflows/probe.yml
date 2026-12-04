@@ -1,6 +1,6 @@
 name: Probe Dropbox Folder
 
-# 临时探针：验证「只读中央目录 + 按区间取单个成员」是否可行
+# 临时探针：确认 Range 支持情况 + 文件夹页面是否含文件清单
 on:
   workflow_dispatch:
 
@@ -8,22 +8,35 @@ permissions:
   contents: read
 
 env:
-  SRC: "https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04?rlkey=7invuj96u4ccbldu10z6jgier&e=1&dl=1"
+  ZIP: "https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04?rlkey=7invuj96u4ccbldu10z6jgier&e=1&dl=1"
+  PAGE: "https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04?rlkey=7invuj96u4ccbldu10z6jgier&e=1&dl=0"
 
 jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: 读中央目录，列出 4 个目标
+      - name: Range 支持性测试
         run: |
-          python3 scripts/dropboxzip.py probe "$SRC" \
-            AppFactory.apk Tasker.35.apk Tasker.35.Trial.apk Tasker.28.Direct.apk
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36'
+          echo "---- 直接对源地址发 Range 并跟随跳转"
+          curl -sL -A "$UA" -r 0-0 -o /dev/null -D /tmp/h1.txt -w 'http=%{http_code} size=%{size_download}\n' "$ZIP" || true
+          grep -iE '^HTTP/|^content-range:|^accept-ranges:|^content-length:' /tmp/h1.txt || true
+          echo "---- 先拿最终直链，再单独发 Range"
+          FINAL=$(curl -s -o /dev/null -w '%{url_effective}' -L -A "$UA" --max-time 60 -r 0-0 "$ZIP")
+          echo "final=${FINAL:0:120}..."
+          curl -s -A "$UA" -r 0-1023 -o /dev/null -D /tmp/h2.txt -w 'http=%{http_code} size=%{size_download}\n' "$FINAL" || true
+          grep -iE '^HTTP/|^content-range:|^accept-ranges:|^content-length:' /tmp/h2.txt || true
 
-      - name: 按区间取 1 个成员验证
+      - name: 文件夹页面是否含清单
         run: |
-          time python3 scripts/dropboxzip.py extract "$SRC" Tasker.28.Direct.apk /tmp/one.apk
-          ls -l /tmp/one.apk
-          head -c 4 /tmp/one.apk | od -An -c
-          sha256sum /tmp/one.apk
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36'
+          curl -sL -A "$UA" --max-time 60 "$PAGE" -o /tmp/page.html -w 'http=%{http_code} size=%{size_download}\n' || true
+          ls -l /tmp/page.html || true
+          echo "---- 是否出现文件名"
+          grep -c 'Tasker.35.apk' /tmp/page.html || echo "0 次"
+          echo "---- 文件名附近 200 字符"
+          grep -o '.\{0,120\}Tasker\.35\.apk.\{0,160\}' /tmp/page.html | head -3 || true
+          echo "---- 找 server_modified / content_hash 之类的键"
+          grep -oE '"(server_modified|client_modified|content_hash|rev|size)":[^,}]{0,40}' /tmp/page.html | head -10 || true
+          echo "---- 首 400 字符"
+          head -c 400 /tmp/page.html
