@@ -1,0 +1,55 @@
+name: probe
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Probe dropbox
+        env:
+          FOLDER_URL: "https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04?rlkey=7invuj96u4ccbldu10z6jgier&e=1&dl=0"
+        run: |
+          set -u
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0 Safari/537.36"
+          JAR=/tmp/jar.txt
+
+          echo "=== 1. GET 文件夹页 ==="
+          curl -sS -L -A "$UA" -c "$JAR" -o /tmp/page.html -w "http=%{http_code} final=%{url_effective} bytes=%{size_download}\n" "$FOLDER_URL" || echo "curl rc=$?"
+          echo "title: $(grep -o '<title>[^<]*' /tmp/page.html | head -1)"
+          echo "html head: $(head -c 300 /tmp/page.html | tr '\n' ' ')"
+          echo "--- cookies ---"
+          awk -F'\t' '!/^#/ && NF>=7 {print $6, length($7)}' "$JAR" 2>/dev/null || cat "$JAR"
+
+          T=$(awk -F'\t' '$6=="t"{print $7}' "$JAR" 2>/dev/null | head -1)
+          CSRF=$(awk -F'\t' '$6=="__Host-js_csrf"{print $7}' "$JAR" 2>/dev/null | head -1)
+          echo "t len=${#T}  csrf len=${#CSRF}  same=$([ "$T" = "$CSRF" ] && echo yes || echo no)"
+
+          echo "=== 2. POST list_shared_link_folder_entries ==="
+          curl -sS -A "$UA" -b "$JAR" \
+            -H "X-Requested-With: XMLHttpRequest" \
+            -H "Content-Type: application/x-www-form-urlencoded; charset=UTF-8" \
+            -H "Referer: $FOLDER_URL" \
+            -X POST \
+            --data-urlencode "is_xhr=true" \
+            --data-urlencode "t=$T" \
+            --data-urlencode "link_key=z1p8lmtbpxgy8l7n2clvi" \
+            --data-urlencode "link_type=c" \
+            --data-urlencode "secure_hash=AMfpyxE25V0QH6bgLUSdK04" \
+            --data-urlencode "sub_path=" \
+            --data-urlencode "rlkey=7invuj96u4ccbldu10z6jgier" \
+            -o /tmp/list.out -D /tmp/list.hdr \
+            -w "http=%{http_code} bytes=%{size_download} ct=%{content_type}\n" \
+            "https://www.dropbox.com/list_shared_link_folder_entries" || echo "curl rc=$?"
+          echo "--- resp headers ---"; head -15 /tmp/list.hdr
+          echo "--- resp body(600) ---"; head -c 600 /tmp/list.out; echo
+
+          echo "=== 3. 压缩包直链 HEAD ==="
+          curl -sS -I -L -A "$UA" --max-time 60 "https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04?rlkey=7invuj96u4ccbldu10z6jgier&e=1&dl=1" | grep -iE "^HTTP/|^content-length|^content-type|^location" | head -12
+
+          echo "=== 4. 单文件直链 HEAD（AppFactory，旧 href）==="
+          curl -sS -I -L -A "$UA" --max-time 60 "https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/ACWrwbc7ZRhq1QpQsK1e0-k/AppFactory.apk?rlkey=7invuj96u4ccbldu10z6jgier&dl=1" | grep -iE "^HTTP/|^content-length|^content-type|^location" | head -12
+
+          echo "=== 5. 无 rlkey 变体 ==="
+          curl -sS -o /dev/null -A "$UA" -L -w "http=%{http_code} final=%{url_effective}\n" "https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04?dl=0"
