@@ -162,6 +162,8 @@ token 名 `github-actions`，权限 Object Read & Write，限定桶 `dl273150`�
 
 ## 已知问题
 
+**Dropbox 会把流量过大的共享链接临时禁用。** 症状：文件夹页标题变成 `Dropbox - Link Temporarily Disabled`，清单接口返回 404（HTML）。这不是代码问题，`dbx.py list` 会识别出来并打 `::warning::`，整轮跳过（绿色，不刷失败邮件），链接恢复后自动继续同步，无需人工处理。2026-12-14 16:17 UTC 起出现过一次，已同步到的最新版仍是 12-10 的 6.8.2-beta。
+
 **用的是 Dropbox 网页版的内部接口，不是公开 API。** `list_shared_link_folder_entries` 没有文档、随时可能改字段或加校验。真挂了会在 `List folder entries` / `Check targets` 步骤里直接报错（拿不到 token、返回非 JSON、`error` 字段），不会静默错发。备选方案是建 Dropbox app 拿 refresh token 走官方 API。
 
 **首次同步（或 state 丢失）会把 4 个文件全部重下一遍**，约 213 MB；之后只有内容变化才下，通常一轮只下 1 个。

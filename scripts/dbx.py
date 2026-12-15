@@ -82,15 +82,27 @@ def read_token(jar):
     return None
 
 
+class LinkDisabled(Exception):
+    """Dropbox 把共享链接临时禁用了（流量过大风控），页面标题为 Link Temporarily Disabled。"""
+
+
 def list_entries(folder_url):
     info = parse_link(folder_url)
-    jar = os.path.join(tempfile.mkdtemp(prefix="dbxjar"), "cookies.txt")
+    tmpdir = tempfile.mkdtemp(prefix="dbxjar")
+    jar = os.path.join(tmpdir, "cookies.txt")
+    page_file = os.path.join(tmpdir, "page.html")
     try:
-        # 访问文件夹页，只为拿 cookie 里的 t
-        curl(["-L", "-c", jar, "-o", os.devnull, folder_url])
+        # 访问文件夹页：拿 cookie 里的 t，同时看链接本身是否还活着
+        curl(["-L", "-c", jar, "-o", page_file, folder_url])
+        with open(page_file, encoding="utf-8", errors="replace") as f:
+            page_html = f.read(200000)
+        mt = re.search(r"<title>([^<]*)</title>", page_html)
+        title = mt.group(1).strip() if mt else ""
+        if "temporarily disabled" in title.lower():
+            raise LinkDisabled(title)
         token = read_token(jar)
         if not token:
-            raise SystemExit("拿不到 CSRF token（cookie 里没有 t）")
+            raise SystemExit("拿不到 CSRF token（cookie 里没有 t），页面标题：%s" % (title or "（无）"))
 
         base = [
             ("is_xhr", "true"),
@@ -132,9 +144,13 @@ def list_entries(folder_url):
             if not j.get("has_more_entries") or not voucher or pages >= 60:
                 break
     finally:
+        for p in (jar, page_file):
+            try:
+                os.unlink(p)
+            except Exception:
+                pass
         try:
-            os.unlink(jar)
-            os.rmdir(os.path.dirname(jar))
+            os.rmdir(tmpdir)
         except Exception:
             pass
 
@@ -179,7 +195,17 @@ def cmd_list(argv):
     if len(argv) < 2:
         raise SystemExit("用法: dbx.py list <entries.json>")
     folder_url, out = os.environ["DBX_FOLDER_URL"], argv[1]
-    entries = list_entries(folder_url)
+    try:
+        entries = list_entries(folder_url)
+    except LinkDisabled as e:
+        print("::warning::Dropbox 共享链接被临时禁用（%s），本轮跳过，等 Dropbox 自动恢复" % e)
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump({"url": folder_url, "disabled": True, "entries": []}, f, ensure_ascii=False, indent=1)
+        gh_out = os.environ.get("GITHUB_OUTPUT")
+        if gh_out:
+            with open(gh_out, "a", encoding="utf-8") as f:
+                f.write("disabled=true\n")
+        return
     files = [e for e in entries if not e.get("is_dir")]
     with open(out, "w", encoding="utf-8") as f:
         json.dump({"url": folder_url, "fetched_at": datetime.now(CST).isoformat(),

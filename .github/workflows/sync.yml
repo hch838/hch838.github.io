@@ -38,13 +38,16 @@ jobs:
       # 一次 POST（+ 翻页）拿到整个目录的清单：filename / bytes / revision_id / ts / href。
       # 总共几十 KB，不再去碰那个 2.38 GB 的目录 zip。
       - name: List folder entries
+        id: list
         env:
           DBX_FOLDER_URL: ${{ env.SOURCE_URL }}
         run: python3 scripts/dbx.py list /tmp/entries.json
 
       # 按 targets.json 里的正则挑出 4 个目标，比对 revision_id + bytes 判断谁变了。
+      # 链接被 Dropbox 临时禁用时 list 会输出 disabled=true，本轮直接跳过（不再刷红）。
       - name: Check targets
         id: plan
+        if: steps.list.outputs.disabled != 'true'
         run: |
           set -euo pipefail
           python3 scripts/dbx.py check /tmp/entries.json "$TARGETS_FILE" "$STATE_FILE" /tmp/plan.json \
@@ -262,11 +265,17 @@ jobs:
 
       - name: Summary
         if: always()
+        env:
+          DISABLED: ${{ steps.list.outputs.disabled }}
         run: |
           {
             echo "### 同步结果"
             echo ""
-            echo '```'
-            cat /tmp/plan.log 2>/dev/null || echo "清单获取失败，见上方日志"
-            echo '```'
+            if [ "$DISABLED" = "true" ]; then
+              echo "⚠️ Dropbox 共享链接被临时禁用（Link Temporarily Disabled），本轮跳过。链接恢复后会自动继续同步，无需人工处理。"
+            else
+              echo '```'
+              cat /tmp/plan.log 2>/dev/null || echo "清单获取失败，见上方日志"
+              echo '```'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
