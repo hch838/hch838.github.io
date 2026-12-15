@@ -1,46 +1,46 @@
 {
   "source_url": "https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04",
-  "synced_at": "2026-12-11T00:18:17.765554+08:00",
+  "synced_at": "2026-12-15T18:18:12.873681+08:00",
   "files": {
     "appfactory": {
-      "revision_id": "66248c5a509af00e97e4d",
-      "bytes": 72687498,
-      "sha256": "cf1021351b94a48a36703bf9e81b6dc9b157ca6e17b197fb63ce9902194bb25b",
-      "size": 72687498,
+      "revision_id": "66298f328890400e97e4d",
+      "bytes": 73424778,
+      "sha256": "65aaae203bd4c88831a743b82d4338c3da0b831c147f7b5e2aed7de1658b3025",
+      "size": 73424778,
       "version": "6.8.2-beta",
-      "mtime": "2026-12-10 22:55",
-      "filename": "AppFactory-6.8.2-beta-20261210_2255.apk",
-      "synced_at": "2026-12-11T00:18:17.765554+08:00"
+      "mtime": "2026-12-14 22:35",
+      "filename": "AppFactory-6.8.2-beta-20261214_2235.apk",
+      "synced_at": "2026-12-15T18:18:12.873681+08:00"
     },
     "trial": {
-      "revision_id": "66249d505a3d200e97e4d",
-      "bytes": 50463018,
-      "sha256": "cca3a98508291f08f026cb23a7effaec84c9f1836c2d1653805ae6ea6f58150a",
-      "size": 50463018,
+      "revision_id": "662991db697e700e97e4d",
+      "bytes": 51199098,
+      "sha256": "f0e5ffdd3ed0ad3afa1ec4327fc0c971177a27bcf1b1f4c56f01fef57216ffaa",
+      "size": 51199098,
       "version": "6.8.2-beta",
-      "mtime": "2026-12-10 22:55",
-      "filename": "Tasker-6.8.2-beta-20261210_2255.apk",
-      "synced_at": "2026-12-11T00:18:17.765554+08:00"
+      "mtime": "2026-12-14 22:34",
+      "filename": "Tasker-6.8.2-beta-20261214_2234.apk",
+      "synced_at": "2026-12-15T18:18:12.873681+08:00"
     },
     "store": {
-      "revision_id": "66249d549fddf00e97e4d",
-      "bytes": 50463153,
-      "sha256": "ec4adbf675fff434c20467535e00e3d3b44407908a6bd473bb9e718ce96bc838",
-      "size": 50463153,
+      "revision_id": "662991d7fdd9900e97e4d",
+      "bytes": 51199085,
+      "sha256": "b6b0bcd7b2c307caa4d7dc615e02b17d0412f96053f62c9956cbc1591e793375",
+      "size": 51199085,
       "version": "6.8.2-beta",
-      "mtime": "2026-12-10 22:54",
-      "filename": "Tasker-6.8.2-beta-20261210_2254.apk",
-      "synced_at": "2026-12-11T00:18:17.765554+08:00"
+      "mtime": "2026-12-14 22:33",
+      "filename": "Tasker-6.8.2-beta-20261214_2233.apk",
+      "synced_at": "2026-12-15T18:18:12.873681+08:00"
     },
     "direct": {
-      "revision_id": "66249d4cc79f900e97e4d",
-      "bytes": 50441281,
-      "sha256": "5f10fb7e5980c01691f0f4b28e6e94b5394dbc25da38f16f0a0ab6fb744f642a",
-      "size": 50441281,
+      "revision_id": "662991da237ec00e97e4d",
+      "bytes": 51191045,
+      "sha256": "fcff0fcb2c0f2524c282e7b2701ca125b8f181d619a12dcbe22865aacbf39f95",
+      "size": 51191045,
       "version": "6.8.2-beta",
-      "mtime": "2026-12-10 22:52",
-      "filename": "Tasker-6.8.2-beta-20261210_2252.apk",
-      "synced_at": "2026-12-11T00:18:17.765554+08:00"
+      "mtime": "2026-12-14 22:31",
+      "filename": "Tasker-6.8.2-beta-20261214_2231.apk",
+      "synced_at": "2026-12-15T18:18:12.873681+08:00"
     }
   }
 }
