@@ -1,16 +1,16 @@
 {
   "source_url": "https://www.dropbox.com/scl/fo/z1p8lmtbpxgy8l7n2clvi/AMfpyxE25V0QH6bgLUSdK04",
-  "synced_at": "2026-12-17T20:18:16.603638+08:00",
+  "synced_at": "2026-12-18T00:18:13.995778+08:00",
   "files": {
     "appfactory": {
-      "revision_id": "662d303c73bef00e97e4d",
-      "bytes": 73621386,
-      "sha256": "8fd8573d65190c7dc85d222c4e754290aa60e44aaaf53dbd390e66f7bb4fe119",
-      "size": 73621386,
+      "revision_id": "662d699f8117400e97e4d",
+      "bytes": 73629578,
+      "sha256": "a67ccca38fb6a9509ef9e3f2a0f55cbc5fb3b903ed68be527fa00d1e01a4f5d0",
+      "size": 73629578,
       "version": "6.8.2-beta",
-      "mtime": "2026-12-17 19:51",
-      "filename": "AppFactory-6.8.2-beta-20261217_1951.apk",
-      "synced_at": "2026-12-17T20:18:16.603638+08:00"
+      "mtime": "2026-12-18 00:08",
+      "filename": "AppFactory-6.8.2-beta-20261218_0008.apk",
+      "synced_at": "2026-12-18T00:18:13.995778+08:00"
     },
     "trial": {
       "revision_id": "662d3054ba3a000e97e4d",
